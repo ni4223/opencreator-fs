@@ -283,6 +283,47 @@ class RunoutWaitTests(unittest.TestCase):
         self.assertNotIn("C5_CLEAR_NEED_PURGE", output)
         self.assertIn("RESUME", output)
 
+    def test_load_waits_for_an_ace_lane_that_is_not_loaded(self):
+        for spools, loaded, standalone, wanted in (
+                (["lane2"], None, False, "LANE=lane2 "),  # waits at the sensor
+                (["lane2", "lane3"], None, False, "LANE=lane2 or lane3 "),
+                (["lane2", "lane3"], "lane2", False, None),
+                ([], None, False, None),        # fed by hand, the slots are empty
+                (["lane2"], None, True, None)):  # a head without an ACE
+            with self.subTest(spools=spools, loaded=loaded, standalone=standalone):
+                output = render_runout("_OC_RUNOUT_LOAD_CONTINUE", 1, {
+                    "filament_switch_sensor extruder1_tool_start": {
+                        "filament_detected": True},
+                    "AFC_extruder extruder1": {
+                        "lanes": ["lane2", "lane3"], "lane_loaded": loaded,
+                        "is_standalone": standalone},
+                    "AFC_lane lane2": {"prep": "lane2" in spools},
+                    "AFC_lane lane3": {"prep": "lane3" in spools},
+                })
+                self.assertEqual("RESUME PURGE_LENGTH" in output, not wanted)
+                self.assertEqual("SET_HEATER_TEMPERATURE" in output, not wanted)
+                self.assertIn(wanted or "RESUME", output)
+
+    def test_prompt_offers_no_head_whose_ace_lane_is_not_loaded(self):
+        for spools, loaded, standalone, offered in (
+                (["lane2"], None, False, False),  # waits at the sensor
+                (["lane2"], "extruder1", False, False),  # left from without the ACE
+                (["lane3"], None, False, False),
+                (["lane2", "lane3"], "lane3", False, True),
+                ([], None, False, True),        # fed by hand, the slots are empty
+                (["lane2"], None, True, True)):  # a head without an ACE
+            with self.subTest(spools=spools, loaded=loaded, standalone=standalone):
+                output = render_runout("_OC_RUNOUT_PROMPT", 0, {
+                    "filament_switch_sensor extruder1_tool_start": {
+                        "filament_detected": True},
+                    "AFC_extruder extruder1": {
+                        "lanes": ["lane2", "lane3"], "lane_loaded": loaded,
+                        "is_standalone": standalone},
+                    "AFC_lane lane2": {"prep": "lane2" in spools},
+                    "AFC_lane lane3": {"prep": "lane3" in spools},
+                })
+                self.assertEqual("_OC_RUNOUT_SWITCH TO=1" in output, offered)
+
 
 class RunoutFilamentTests(unittest.TestCase):
     def test_prompt_offers_t0_only_when_selected_sensor_detects_filament(self):
